@@ -7,6 +7,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from langchain_core.exceptions import OutputParserException
+from langchain_core.utils.json_repair import repair_json, safe_json_loads
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -25,7 +26,7 @@ def _replace_new_line(match: re.Match[str]) -> str:
     value = re.sub(r"\n", r"\\n", value)
     value = re.sub(r"\r", r"\\r", value)
     value = re.sub(r"\t", r"\\t", value)
-    value = re.sub(r'(?<!\\)"', r"\"", value)
+    value = re.sub(r'(?<!\\)"', r'\"', value)
 
     return match.group(1) + value + match.group(3)
 
@@ -44,7 +45,7 @@ def _custom_parser(multiline_string: str | bytes | bytearray) -> str:
         multiline_string = multiline_string.decode()
 
     return re.sub(
-        r'("action_input"\:\s*")(.*?)(")',
+        r'("action_input"\:\s*")(.*?)(")' ,
         _replace_new_line,
         multiline_string,
         flags=re.DOTALL,
@@ -210,8 +211,14 @@ def parse_and_check_json_markdown(text: str, expected_keys: list[str]) -> dict:
     try:
         json_obj = parse_json_markdown(text)
     except json.JSONDecodeError as e:
-        msg = f"Got invalid JSON object. Error: {e}"
-        raise OutputParserException(msg) from e
+        # Try JSON repair as fallback
+        try:
+            repaired_text = repair_json(text)
+            json_obj = parse_json_markdown(repaired_text)
+        except json.JSONDecodeError:
+            msg = f"Got invalid JSON object. Error: {e}"
+            raise OutputParserException(msg) from e
+    
     if not isinstance(json_obj, dict):
         error_message = (
             f"Expected JSON object (dict), but got: {type(json_obj).__name__}. "

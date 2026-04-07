@@ -21,6 +21,7 @@ from langchain_core.utils.json import (
     parse_json_markdown,
     parse_partial_json,
 )
+from langchain_core.utils.json_repair import repair_json
 
 # Union type needs to be last assignment to PydanticBaseModel to make mypy happy.
 PydanticBaseModel = BaseModel | pydantic.BaseModel
@@ -87,8 +88,13 @@ class JsonOutputParser(BaseCumulativeTransformOutputParser[Any]):
             try:
                 return parse_json_markdown(text)
             except JSONDecodeError as e:
-                msg = f"Invalid json output: {text}"
-                raise OutputParserException(msg, llm_output=text) from e
+                # Try JSON repair as fallback
+                try:
+                    repaired_text = repair_json(text)
+                    return parse_json_markdown(repaired_text)
+                except JSONDecodeError:
+                    msg = f"Invalid json output: {text}"
+                    raise OutputParserException(msg, llm_output=text) from e
 
     def parse(self, text: str) -> Any:
         """Parse the output of an LLM call to a JSON object.
